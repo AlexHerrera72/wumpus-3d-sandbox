@@ -145,7 +145,12 @@ func _ready() -> void:
 	_highlight_active_tool(_active_tool)
 	_refresh_all_keybind_labels()
 	_set_options_tab("PC")
-	_set_screen("START_MENU")
+	if PlatformManager.is_xr_active:
+		visible = false
+		_set_screen("GAMEPLAY")
+	else:
+		visible = true
+		_set_screen("START_MENU")
 
 func _build_hud_theme() -> void:
 	_hud_theme = Theme.new()
@@ -168,6 +173,16 @@ func _connect_signals() -> void:
 	EventBus.ui_notification_requested.connect(_show_toast)
 	EventBus.agent_inventory_updated.connect(_on_agent_inventory_updated)
 	EventBus.vr_input_test_pulse.connect(_on_vr_input_test_pulse)
+	EventBus.control_rig_switched.connect(_on_control_rig_switched)
+
+func _on_control_rig_switched(new_mode: GameConstants.ControlRigMode) -> void:
+	if new_mode == GameConstants.ControlRigMode.VR_OPENXR and PlatformManager.is_xr_active:
+		visible = false
+		_set_screen("GAMEPLAY")
+	else:
+		visible = true
+		var mode_name: String = "Giroscopio 3D (Steam Deck)" if new_mode == GameConstants.ControlRigMode.STEAM_DECK_GYRO else "Camara Libre (PC)"
+		_show_toast("Modo: %s" % [mode_name], false)
 
 func _create_panel_style(bg: Color, border: Color, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -211,6 +226,7 @@ func _style_button(btn: Button, is_selected: bool = false, is_danger: bool = fal
 		btn.add_theme_stylebox_override("pressed", _create_button_style(BG_ACTIVE_ACCENT, BORDER_FOCUS))
 
 func _style_icon_action_button(btn: Button, accent: bool = false) -> void:
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.custom_minimum_size = Vector2(54.0, 54.0)
 	var base_bg: Color = BG_ACTIVE_ACCENT if accent else BG_SURFACE
 	var base_border: Color = BORDER_FOCUS if accent else BORDER_SUBTLE
@@ -448,6 +464,28 @@ func _build_options_screen() -> void:
 		row.add_child(btn_bind)
 		_gamepad_rebind_buttons[act_name] = btn_bind
 
+	var invert_row: HBoxContainer = HBoxContainer.new()
+	invert_row.add_theme_constant_override("separation", 8)
+	gp_list.add_child(invert_row)
+
+	var l_inv: Label = Label.new()
+	l_inv.text = "Eje Y Camara / Giroscopio"
+	l_inv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l_inv.add_theme_font_size_override("font_size", 13)
+	l_inv.add_theme_color_override("font_color", TEXT_PRIMARY)
+	invert_row.add_child(l_inv)
+
+	var btn_inv_y: Button = Button.new()
+	btn_inv_y.custom_minimum_size = Vector2(150.0, 32.0)
+	btn_inv_y.text = "Invertido" if PlatformManager.invert_gyro_y else "Normal"
+	_style_button(btn_inv_y, PlatformManager.invert_gyro_y, false, 32.0)
+	btn_inv_y.pressed.connect(func() -> void:
+		PlatformManager.toggle_invert_gyro_y()
+		btn_inv_y.text = "Invertido" if PlatformManager.invert_gyro_y else "Normal"
+		_style_button(btn_inv_y, PlatformManager.invert_gyro_y, false, 32.0)
+	)
+	invert_row.add_child(btn_inv_y)
+
 	# --- Derecha: Probador en Vivo ---
 	var right_panel: PanelContainer = PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -676,6 +714,7 @@ func _build_gameplay_hud_and_drawers() -> void:
 	_floor_bar_panel.add_child(fl_hb)
 
 	_btn_floor_down = Button.new()
+	_btn_floor_down.focus_mode = Control.FOCUS_NONE
 	_btn_floor_down.text = "▼"
 	_btn_floor_down.tooltip_text = "Bajar un piso"
 	_btn_floor_down.custom_minimum_size = Vector2(36.0, 32.0)
@@ -692,6 +731,7 @@ func _build_gameplay_hud_and_drawers() -> void:
 	fl_hb.add_child(_lbl_floor_indicator)
 
 	_btn_floor_up = Button.new()
+	_btn_floor_up.focus_mode = Control.FOCUS_NONE
 	_btn_floor_up.text = "▲"
 	_btn_floor_up.tooltip_text = "Subir un piso"
 	_btn_floor_up.custom_minimum_size = Vector2(36.0, 32.0)
@@ -737,6 +777,7 @@ func _build_gameplay_hud_and_drawers() -> void:
 	_xai_slide_wrapper.add_child(tab_align)
 
 	_btn_xai_tab = Button.new()
+	_btn_xai_tab.focus_mode = Control.FOCUS_NONE
 	_btn_xai_tab.text = "◀"
 	_btn_xai_tab.tooltip_text = "Desplegar / ocultar registro de pasos"
 	_btn_xai_tab.custom_minimum_size = Vector2(XAI_TAB_WIDTH, 76.0)
@@ -980,6 +1021,30 @@ func _build_gameplay_hud_and_drawers() -> void:
 	nav_row.add_theme_constant_override("separation", 6)
 	dvbox.add_child(nav_row)
 
+	var btn_toggle_gyro_rig: Button = Button.new()
+	btn_toggle_gyro_rig.text = "◎"
+	btn_toggle_gyro_rig.tooltip_text = "Alternar camara PC (F1) / Giroscopio 3D Steam Deck (F2)"
+	btn_toggle_gyro_rig.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_toggle_gyro_rig, false, false, 34.0)
+	btn_toggle_gyro_rig.pressed.connect(func() -> void:
+		if PlatformManager.active_rig_mode == GameConstants.ControlRigMode.STEAM_DECK_GYRO:
+			PlatformManager.switch_rig_mode(GameConstants.ControlRigMode.PC_FREECAM)
+		else:
+			PlatformManager.switch_rig_mode(GameConstants.ControlRigMode.STEAM_DECK_GYRO)
+	)
+	nav_row.add_child(btn_toggle_gyro_rig)
+
+	var btn_recal_gyro: Button = Button.new()
+	btn_recal_gyro.text = "⌖"
+	btn_recal_gyro.tooltip_text = "Calibrar giroscopio 3D / centrar vista (Select / C)"
+	btn_recal_gyro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_recal_gyro, false, false, 34.0)
+	btn_recal_gyro.pressed.connect(func() -> void:
+		EventBus.gyro_recalibrate_requested.emit()
+		EventBus.vr_recenter_requested.emit()
+	)
+	nav_row.add_child(btn_recal_gyro)
+
 	var btn_open_opt: Button = Button.new()
 	btn_open_opt.text = "⚙"
 	btn_open_opt.tooltip_text = "Abrir Opciones (PC y Mando)"
@@ -1083,12 +1148,18 @@ func _set_screen(screen_name: String) -> void:
 	if screen_name != "GAMEPLAY" and _shrink_confirm_overlay != null:
 		_shrink_confirm_overlay.visible = false
 	GameConstants.is_gameplay_active = (screen_name == "GAMEPLAY")
+	GameConstants.is_drawer_open = (_is_drawer_open and screen_name == "GAMEPLAY")
 	EventBus.app_screen_changed.emit(screen_name)
 
 func _toggle_drawer() -> void:
 	if _current_screen != "GAMEPLAY":
 		return
 	_is_drawer_open = not _is_drawer_open
+	GameConstants.is_drawer_open = _is_drawer_open
+	if not _is_drawer_open:
+		var focused: Control = get_viewport().gui_get_focus_owner()
+		if focused != null:
+			focused.release_focus()
 	if _drawer_tween != null and _drawer_tween.is_valid():
 		_drawer_tween.kill()
 

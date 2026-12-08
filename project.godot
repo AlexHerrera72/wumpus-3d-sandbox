@@ -38,7 +38,22 @@ timers/tooltip_delay_sec=0.6
 [input_devices]
 
 pointing/emulate_touch_from_mouse=false
+sensors/enable_accelerometer=true
+sensors/enable_gravity=true
+sensors/enable_gyroscope=true
 
 [rendering]
 
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
+anti_aliasing/quality/msaa_3d=2
+textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.055, 0.063, 0.078, 1)
+
+[xr]
+
+openxr/enabled=true
+openxr/startup_alert=false
+openxr/reference_space=2
+openxr/submit_depth_buffer=true
+shaders/enabled=true

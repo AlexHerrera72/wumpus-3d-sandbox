@@ -116,8 +116,11 @@ func _build_cursor_3d() -> void:
 func _process(delta: float) -> void:
 	if GameConstants.is_gameplay_active:
 		_process_turntable_rotation_input(delta)
-	else:
+	elif PlatformManager.active_rig_mode == GameConstants.ControlRigMode.PC_FREECAM:
 		_target_yaw += deg_to_rad(8.0) * delta
+	else:
+		_target_yaw = 0.0
+		_target_tilt = 0.0
 
 	_current_yaw = lerp_angle(_current_yaw, _target_yaw, clampf(delta * SMOOTH_LERP_SPEED, 0.0, 1.0))
 	_current_tilt = lerpf(_current_tilt, _target_tilt, clampf(delta * SMOOTH_LERP_SPEED, 0.0, 1.0))
@@ -128,6 +131,8 @@ func _process(delta: float) -> void:
 	_sync_board_global_transform()
 
 func _process_turntable_rotation_input(delta: float) -> void:
+	if PlatformManager.active_rig_mode == GameConstants.ControlRigMode.STEAM_DECK_GYRO:
+		return
 	if Input.is_key_pressed(KEY_SHIFT):
 		return
 

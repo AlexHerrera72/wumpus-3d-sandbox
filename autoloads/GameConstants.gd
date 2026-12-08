@@ -26,6 +26,7 @@ var current_speed_multiplier: float = 1.0
 var active_view_floor: int = 0
 var active_floor_count: int = 1
 var is_gameplay_active: bool = false
+var is_drawer_open: bool = false
 
 enum GodTool {
 	TOGGLE_PIT,

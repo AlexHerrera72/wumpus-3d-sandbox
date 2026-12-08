@@ -37,6 +37,8 @@ const DEFAULT_JOY_BINDINGS: Dictionary = {
 var active_rig_mode: GameConstants.ControlRigMode = GameConstants.ControlRigMode.PC_FREECAM
 var is_xr_active: bool = false
 var is_steam_deck_hardware: bool = false
+var is_mobile_handheld: bool = false
+var invert_gyro_y: bool = false
 
 var current_key_bindings: Dictionary = {} # String -> Key
 var current_joy_bindings: Dictionary = {} # String -> JoyButton
@@ -214,12 +216,18 @@ func _joy_button_to_name(btn: JoyButton) -> String:
 			return "D→"
 	return "Btn %d" % [int(btn)]
 
+func toggle_invert_gyro_y() -> void:
+	invert_gyro_y = not invert_gyro_y
+	_save_keybinds()
+	EventBus.keybinds_updated.emit()
+
 func _save_keybinds() -> void:
 	var cfg: ConfigFile = ConfigFile.new()
 	for action_name: String in current_key_bindings.keys():
 		cfg.set_value(KEYBINDS_KEY_SECTION, action_name, int(current_key_bindings[action_name]))
 	for action_name: String in current_joy_bindings.keys():
 		cfg.set_value(KEYBINDS_JOY_SECTION, action_name, int(current_joy_bindings[action_name]))
+	cfg.set_value("camera_prefs", "invert_gyro_y", invert_gyro_y)
 	cfg.save(KEYBINDS_CFG_PATH)
 
 func _load_saved_keybinds() -> void:
@@ -235,14 +243,28 @@ func _load_saved_keybinds() -> void:
 			var saved_joy: int = int(cfg.get_value(KEYBINDS_JOY_SECTION, action_name, -1))
 			if saved_joy >= 0:
 				current_joy_bindings[action_name] = saved_joy as JoyButton
+	invert_gyro_y = bool(cfg.get_value("camera_prefs", "invert_gyro_y", false))
 	_rebuild_all_input_map_actions()
 
 func _detect_hardware_environment() -> void:
 	var cmd_args: PackedStringArray = OS.get_cmdline_args()
 	var processor_name: String = OS.get_processor_name().to_lower()
 	var env_steam_deck: String = OS.get_environment("SteamDeck")
-	if env_steam_deck == "1" or processor_name.contains("custom apu 0405") or processor_name.contains("aerith") or processor_name.contains("sepia") or cmd_args.has("--steam-deck"):
+	var env_gamescope: String = OS.get_environment("GAMESCOPE_WAYLAND_DISPLAY")
+	var env_steamos: String = OS.get_environment("SteamOS")
+	var is_deck_cpu: bool = (
+		processor_name.contains("custom apu 0405")
+		or processor_name.contains("custom apu 0932")
+		or processor_name.contains("aerith")
+		or processor_name.contains("sephiroth")
+		or processor_name.contains("sepia")
+		or processor_name.contains("vangogh")
+	)
+	if env_steam_deck == "1" or env_steamos == "1" or not env_gamescope.is_empty() or is_deck_cpu or cmd_args.has("--steam-deck"):
 		is_steam_deck_hardware = true
+	var os_name: String = OS.get_name()
+	if os_name == "Android" or os_name == "iOS":
+		is_mobile_handheld = true
 
 func _try_initialize_openxr() -> void:
 	var cmd_args: PackedStringArray = OS.get_cmdline_args()
@@ -253,16 +275,25 @@ func _try_initialize_openxr() -> void:
 	var xr_interface: XRInterface = XRServer.find_interface("OpenXR")
 	if xr_interface != null:
 		if xr_interface.is_initialized() or xr_interface.initialize():
-			get_viewport().use_xr = true
-			is_xr_active = true
-			active_rig_mode = GameConstants.ControlRigMode.VR_OPENXR
+			_configure_active_xr_session(xr_interface)
 			return
 
 	_set_non_vr_default_mode()
 
+func _configure_active_xr_session(xr_interface: XRInterface) -> void:
+	get_viewport().use_xr = true
+	# Desactivar VSync de ventana plana para que el compositor OpenXR sincronice a 72/90Hz sin tirones
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.physics_ticks_per_second = 90
+	# Solicitar espacio de habitacion (Stage) para caminar alrededor del tablero 3D
+	if xr_interface.supports_play_area_mode(XRInterface.XR_PLAY_AREA_STAGE):
+		xr_interface.set_play_area_mode(XRInterface.XR_PLAY_AREA_STAGE)
+	is_xr_active = true
+	active_rig_mode = GameConstants.ControlRigMode.VR_OPENXR
+
 func _set_non_vr_default_mode() -> void:
 	is_xr_active = false
-	if is_steam_deck_hardware:
+	if is_steam_deck_hardware or is_mobile_handheld:
 		active_rig_mode = GameConstants.ControlRigMode.STEAM_DECK_GYRO
 	else:
 		active_rig_mode = GameConstants.ControlRigMode.PC_FREECAM
@@ -270,11 +301,10 @@ func _set_non_vr_default_mode() -> void:
 func switch_rig_mode(new_mode: GameConstants.ControlRigMode) -> void:
 	if new_mode == GameConstants.ControlRigMode.VR_OPENXR and not is_xr_active:
 		var xr_interface: XRInterface = XRServer.find_interface("OpenXR")
-		if xr_interface != null and xr_interface.initialize():
-			get_viewport().use_xr = true
-			is_xr_active = true
+		if xr_interface != null and (xr_interface.is_initialized() or xr_interface.initialize()):
+			_configure_active_xr_session(xr_interface)
 		else:
-			EventBus.ui_notification_requested.emit("Visor OpenXR no conectado. Usando pantalla plana.", true)
+			EventBus.ui_notification_requested.emit("Visor OpenXR no conectado. Usando modo 3D en pantalla.", true)
 			return
 
 	active_rig_mode = new_mode
